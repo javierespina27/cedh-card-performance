@@ -1,0 +1,7 @@
+# Spark 3.5 + Delta 3.2 son versiones compatibles entre sí
+pyspark==3.5.3
+delta-spark==3.2.1
+requests>=2.31
+pandas>=2.0
+python-dotenv>=1.0
+pytest>=8.0

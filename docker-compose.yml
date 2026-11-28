@@ -1,0 +1,15 @@
+services:
+  pipeline:
+    build: .
+    image: cedh-card-performance:latest
+    env_file: .env
+    environment:
+      DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data          # Bronze / Silver / Gold quedan en tu disco
+      - ./src:/app/src            # editas en VS Code y no hace falta reconstruir
+      - ivy-cache:/root/.ivy2     # jars de Delta: se descargan una sola vez
+    command: ["all"]
+
+volumes:
+  ivy-cache:

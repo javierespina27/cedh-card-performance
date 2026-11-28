@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cedh-card-performance"
+version = "0.1.0"
+description = "Pipeline de datos (PySpark + Delta Lake) para analizar el rendimiento de cartas en cEDH con datos de TopDeck.gg y Scryfall"
+requires-python = ">=3.10,<3.13"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

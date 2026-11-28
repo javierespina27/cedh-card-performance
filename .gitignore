@@ -1,0 +1,25 @@
+# Secretos
+.env
+
+# Datos (se regeneran con el pipeline)
+data/bronze/
+data/silver/
+data/gold/
+data/exports/
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
+.ipynb_checkpoints/
+data/input/my_deck.txt
