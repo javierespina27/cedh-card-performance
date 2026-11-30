@@ -136,5 +136,9 @@ def test_end_to_end(spark, tmp_path, monkeypatch):
     for name in ["card_performance", "pair_summary", "card_performance_recent", "card_trend"]:
         assert (tmp_path / "exports" / f"{name}.csv").exists()
 
+    # El modelo no debe romper el pipeline aunque haya muy pocos datos
+    from cedh_pipeline.gold import card_model
+    card_model.run(spark, cfg)
+
     summary = card_performance.build_pair_summary(spark, cfg).collect()
     assert {r.mes for r in summary} == {"2026-01", "2026-03"}

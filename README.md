@@ -40,6 +40,26 @@ Para cada carta **X** en los mazos de la pareja:
 
 > ⚠️ **Limitaciones**: es una correlación, no una causa. El nivel del jugador influye (por eso se muestra `jugadores_con`), las partidas de un mismo mazo no son independientes y en una mesa de 4 el winrate "neutro" ronda el 25 %, no el 50 %.
 
+## Modelo ajustado por el nivel del jugador
+
+El delta "bruto" mezcla dos cosas: el efecto de la carta y el nivel de quien la juega.
+Una carta que solo usan los mejores jugadores parecerá buena aunque no aporte nada.
+
+`gold/card_model` ajusta una **regresión logística binomial** (`GeneralizedLinearRegression` de MLlib):
+
+```
+victorias ~ Binomial(partidas, p)
+logit(p) = b0 + b_nivel · logit(nivel del jugador) + Σ b_k · lleva_carta_k
+```
+
+- **Nivel del jugador**: su winrate en *otros* torneos cEDH (con cualquier comandante), excluyendo el
+  torneo que se predice para evitar fuga de información, y suavizado hacia la media (empirical Bayes).
+- **Paquetes**: las cartas que aparecen exactamente en los mismos mazos se agrupan en una sola variable.
+- **Salida**: `efecto_ajustado` en puntos de winrate con intervalo de confianza, p-valor y q-valor
+  (Benjamini-Hochberg), junto al `delta_bruto` para comparar.
+- **Validación**: `tests/test_card_model.py` genera datos con efectos conocidos y comprueba que el modelo
+  los recupera, incluido el caso de una carta sin efecto que solo juegan los buenos jugadores.
+
 ## Decisiones técnicas
 
 - **Ingesta respetuosa con el rate limit**: la búsqueda masiva de TopDeck permite 5 peticiones/min, así que se descarga por ventanas de 7 días, con espera entre peticiones y reintentos con backoff ante `429`/`5xx`.
@@ -83,6 +103,7 @@ python -m cedh_pipeline.run ingest-topdeck
 python -m cedh_pipeline.run ingest-scryfall
 python -m cedh_pipeline.run silver
 python -m cedh_pipeline.run gold
+python -m cedh_pipeline.run model
 ```
 
 Los resultados quedan en `data/gold/` (Delta) y en `data/exports/*.csv` para Power BI.
@@ -112,7 +133,9 @@ Los resultados quedan en `data/gold/` (Delta) y en `data/exports/*.csv` para Pow
 - [ ] Fase 4: CI con GitHub Actions
 - [ ] Dashboard en Power BI
 - [ ] Análisis por periodos (entre baneos / sets) y ponderación por antigüedad
-- [ ] Regresión logística con MLlib para estimar el efecto de cada carta controlando por las demás
+- [x] Regresión logística con MLlib ajustada por el nivel del jugador
+- [x] Corrección por comparaciones múltiples (Benjamini-Hochberg) y tendencia reciente
+- [ ] Datos de rondas: ajustar también por el nivel de los rivales
 
 ---
 

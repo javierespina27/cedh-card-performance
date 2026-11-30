@@ -5,3 +5,4 @@ requests>=2.31
 pandas>=2.0
 python-dotenv>=1.0
 pytest>=8.0
+setuptools>=70  # PySpark 3.5 (pyspark.ml) importa distutils, eliminado en Python 3.12

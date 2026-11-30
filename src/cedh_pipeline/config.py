@@ -60,6 +60,8 @@ class Settings:
     min_decks: int = field(default_factory=lambda: int(_env("MIN_DECKS", "30")))
     fdr_alpha: float = field(default_factory=lambda: float(_env("FDR_ALPHA", "0.05")))
     recent_days: int = field(default_factory=lambda: int(_env("RECENT_DAYS", "90")))
+    # Regularización L2 del modelo (0 = sin regularizar, necesario para p-valores)
+    model_reg_param: float = field(default_factory=lambda: float(_env("MODEL_REG_PARAM", "0")))
     # Clasificación cEDH: media de staples competitivos por mazo en el torneo
     cedh_min_staple_index: float = field(
         default_factory=lambda: float(_env("CEDH_MIN_STAPLE_INDEX", "6"))
