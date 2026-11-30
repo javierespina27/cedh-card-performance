@@ -213,7 +213,7 @@ Los resultados quedan en `data/gold/` (Delta) y en `data/exports/*.csv` para Pow
 - [ ] Dashboard en Power BI
 - [ ] MinIO (almacenamiento compatible con S3) en el docker-compose
 - [ ] Orquestación diaria con Airflow
-- [ ] CI con GitHub Actions
+- [x] CI con GitHub Actions
 - [ ] Datos de rondas: ajustar también por el nivel de los rivales
 - [ ] Análisis de co-ocurrencia para detectar paquetes de cartas
 
