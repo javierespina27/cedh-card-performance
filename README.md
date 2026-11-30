@@ -12,32 +12,34 @@ Cruza los resultados reales de torneos de **TopDeck.gg** con los datos de cartas
 
 ## Resultados clave
 
-Datos de torneos de Commander de enero a noviembre de 2026.
+Datos de torneos de Commander de enero a noviembre de 2026 (instantánea del 30-11-2026; el pipeline se actualiza a diario con Airflow).
 
 | | |
 |---|---|
-| Mazos Tymna/Dargo en torneos cEDH | **1.567** |
-| Partidas | **7.200** |
+| Mazos Tymna/Dargo en torneos cEDH | **1.582** |
+| Partidas | **7.271** |
 | Winrate medio de la pareja | **20,4 %** (en mesas de 4; los empates cuentan como no-victoria) |
-| Cartas con muestra suficiente para el modelo | **143** |
+| Cartas con muestra suficiente para el modelo | **144** |
 
-1. **El jugador importa más que las cartas.** El nivel del jugador (su winrate en *otros* torneos) es, con diferencia, la variable más fuerte del modelo (coef. 0,62; p ≈ 2·10⁻⁹). Un jugador que gana el 30 % en el resto de sus torneos gana con el mismo mazo alrededor de un **26 %**, frente al 20 % de un jugador medio: **unos 6 puntos**. Ninguna carta flexible mueve el winrate tanto de forma demostrable.
+1. **El jugador importa más que las cartas.** El nivel del jugador (su winrate en *otros* torneos) es, con diferencia, la variable más fuerte del modelo (coef. 0,60; p ≈ 3·10⁻⁹). Un jugador que gana el 30 % en el resto de sus torneos gana con el mismo mazo alrededor de un **26 %**, frente al 20 % de un jugador medio: **unos 6 puntos**. Ninguna carta flexible mueve el winrate tanto de forma demostrable.
 2. **Ninguna carta supera la corrección por comparaciones múltiples.** Sin corregir, 14 cartas parecían "significativas", más o menos las que saldrían por puro azar al evaluar cientos de cartas con un 95 % de confianza. Tras Benjamini-Hochberg (FDR 5 %), ninguna.
 3. **El delta "bruto" engaña.** Varias cartas cambian mucho al descontar el nivel de quien las juega:
 
    | Carta | Delta bruto | Efecto ajustado | Lectura |
    |---|---|---|---|
-   | City of Traitors | +5,1 % | +1,4 % | La ventaja la ponían los buenos jugadores que la usan |
-   | Arid Mesa | +7,1 % | +1,4 % | Efecto del jugador, no de la tierra |
-   | Tainted Pact | −3,8 % | −0,5 % | Su penalización venía de quién la jugaba |
-   | Deadpool, Trading Card | −5,5 % | −0,2 % | Neutra al ajustar |
-   | Smothering Tithe | −1,5 % | +1,3 % | Cambia de signo |
+   | Arid Mesa | +7,1 % | +2,9 % | Gran parte era efecto del jugador, no de la tierra |
+   | City of Traitors | +5,3 % | +2,4 % | Más de la mitad de la ventaja la ponían los buenos jugadores que la usan |
+   | Deadpool, Trading Card | −4,5 % | +0,9 % | Neutra al ajustar |
+   | Tainted Pact | −3,7 % | −0,5 % | Su penalización venía de quién la jugaba |
+   | Smothering Tithe | −1,7 % | +0,7 % | Cambia de signo |
 
 4. **Hipótesis para probar en mesa** (no superan FDR, pero son las señales más consistentes):
-   - **Razaketh, the Foulblooded**: +9,0 % ajustado, IC 95 % [+3,6 %, +14,4 %]. Su efecto *crece* al ajustar, así que no se explica por el nivel de quien la juega.
-   - **Peer into the Abyss**: +4,2 % [+1,0 %, +7,5 %].
-   - **Mana Confluence**: −11,3 % [−20,0 %, −2,6 %], pero solo 35 mazos no la llevan y probablemente reflejan otra base de maná en conjunto.
+   - **Razaketh, the Foulblooded**: +9,0 % ajustado, IC 95 % [+3,6 %, +14,4 %], q = 0,17. Su efecto *crece* al ajustar (+4,9 % en bruto), así que no se explica por el nivel de quien la juega.
+   - **Peer into the Abyss**: +4,3 % [+1,1 %, +7,6 %].
+   - **Mana Confluence**: −10,1 % [−18,7 %, −1,5 %], pero solo 35 mazos no la llevan y probablemente reflejan otra base de maná en conjunto.
 
+> Las conclusiones se mantienen al añadir datos: con 1.567 mazos el coeficiente del jugador era 0,62 y tampoco había cartas significativas.
+>
 > Conclusión: con estos datos, afinar las últimas cartas de una lista ya optimizada tiene un efecto pequeño frente a la habilidad del jugador. Saber decirlo con rigor también es un resultado.
 
 ---
