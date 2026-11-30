@@ -105,3 +105,28 @@ def test_scryfall_latest_bulk_on_s3(s3_env, tmp_path):
         with st.open_write(base / f"ingest_date={d}" / "cards.jsonl.gz", "wb") as fh:
             fh.write(b"x")
     assert scryfall.latest_bulk_path(cfg) == base / "ingest_date=2026-11-28" / "cards.jsonl.gz"
+
+
+def test_ensure_root_waits_for_s3(s3_env, monkeypatch):
+    """Si MinIO aún no acepta conexiones, ensure_root reintenta en vez de fallar."""
+    st = Storage("s3a://lake-retry")
+    real_exists, calls = st.fs.exists, []
+
+    def flaky_exists(path):
+        calls.append(path)
+        if len(calls) < 3:
+            raise ConnectionError("connection refused")
+        return real_exists(path)
+
+    monkeypatch.setattr(st.fs, "exists", flaky_exists)
+    st.ensure_root(retries=5, wait=0)
+    assert len(calls) == 3
+    monkeypatch.setattr(st.fs, "exists", real_exists)
+    assert st.exists("s3a://lake-retry")
+
+
+def test_ensure_root_gives_up(s3_env, monkeypatch):
+    st = Storage("s3a://lake-down")
+    monkeypatch.setattr(st.fs, "exists", lambda p: (_ for _ in ()).throw(ConnectionError("down")))
+    with pytest.raises(RuntimeError, match="No se puede conectar"):
+        st.ensure_root(retries=2, wait=0)

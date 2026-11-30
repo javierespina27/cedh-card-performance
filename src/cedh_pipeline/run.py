@@ -11,8 +11,13 @@ from __future__ import annotations
 
 import argparse
 import logging
+import subprocess
+import sys
 
 from cedh_pipeline.config import settings
+
+log = logging.getLogger("cedh_pipeline.run")
+SPARK_STEPS = ("silver", "gold", "model")
 
 
 def main() -> None:
@@ -30,16 +35,25 @@ def main() -> None:
         from cedh_pipeline.ingest import scryfall
         scryfall.ingest(settings, force=args.force)
 
-    if args.step in ("silver", "gold", "model", "all"):
+    if args.step == "all":
+        # Cada paso de Spark en su propio proceso: la memoria de la JVM no se devuelve
+        # al sistema, y encadenar Silver + Gold + modelo en una sola sesión puede agotar
+        # la memoria (en Docker / WSL el sistema mata el proceso Java).
+        for step in SPARK_STEPS:
+            log.info("=== %s ===", step)
+            subprocess.run([sys.executable, "-m", "cedh_pipeline.run", step], check=True)
+        return
+
+    if args.step in SPARK_STEPS:
         from cedh_pipeline.spark import get_spark
         spark = get_spark()
-        if args.step in ("silver", "all"):
+        if args.step == "silver":
             from cedh_pipeline.silver import transform
             transform.run(spark, settings)
-        if args.step in ("gold", "all"):
+        elif args.step == "gold":
             from cedh_pipeline.gold import card_performance
             card_performance.run(spark, settings)
-        if args.step in ("model", "all"):
+        elif args.step == "model":
             from cedh_pipeline.gold import card_model
             card_model.run(spark, settings)
         spark.stop()

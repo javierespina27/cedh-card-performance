@@ -11,10 +11,14 @@ para que funcione igual en local que en MinIO o en AWS S3.
 """
 from __future__ import annotations
 
+import logging
 import os
+import time
 from contextlib import contextmanager
 
 import fsspec
+
+log = logging.getLogger(__name__)
 
 S3_PREFIXES = ("s3a://", "s3://")
 
@@ -71,14 +75,28 @@ class Storage:
         return self.root.split("://", 1)[0] + "://"
 
     # -- operaciones ---------------------------------------------------------
-    def ensure_root(self) -> None:
-        """Crea el bucket (S3/MinIO) o la carpeta raíz (local) si no existen."""
-        if self.remote:
-            bucket = self._strip(self.root).split("/", 1)[0]
-            if not self.fs.exists(bucket):
-                self.fs.mkdir(bucket)
-        else:
+    def ensure_root(self, retries: int = 30, wait: float = 2.0) -> None:
+        """Crea el bucket (S3/MinIO) o la carpeta raíz (local) si no existen.
+
+        En S3 reintenta mientras el servidor no responde: con docker compose,
+        MinIO puede tardar unos segundos en aceptar conexiones.
+        """
+        if not self.remote:
             os.makedirs(self.root, exist_ok=True)
+            return
+        bucket = self._strip(self.root).split("/", 1)[0]
+        for attempt in range(1, retries + 1):
+            try:
+                if not self.fs.exists(bucket):
+                    self.fs.mkdir(bucket)
+                    log.info("Bucket '%s' creado", bucket)
+                return
+            except Exception as exc:  # noqa: BLE001 - conexión rechazada, timeout...
+                if attempt == retries:
+                    raise RuntimeError(f"No se puede conectar con el almacenamiento S3 ({exc})") from exc
+                log.info("Esperando al almacenamiento S3 (%d/%d)...", attempt, retries)
+                time.sleep(wait)
+                self.fs.invalidate_cache()
 
     def exists(self, path) -> bool:
         return self.fs.exists(self._strip(path))

@@ -1,8 +1,10 @@
 services:
   # Almacenamiento compatible con S3. Consola web: http://localhost:9001
+  # MinIO dejó de publicar imágenes oficiales en Docker Hub (oct. 2025);
+  # se usa la imagen gratuita de Chainguard, construida desde el código fuente.
   minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+    image: cgr.dev/chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
     ports:
       - "9000:9000"   # API S3
       - "9001:9001"   # consola web
@@ -11,27 +13,9 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
     volumes:
       - minio-data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
 
-  # Crea el bucket del lago una vez que MinIO está listo
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
-      LAKE_BUCKET: ${LAKE_BUCKET:-cedh-lake}
-    entrypoint: >
-      /bin/sh -c "mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD}
-      && mc mb --ignore-existing local/$${LAKE_BUCKET}"
-
-  # Pipeline: Bronze / Silver / Gold en MinIO; entradas y CSV en carpetas locales
+  # Pipeline: Bronze / Silver / Gold en MinIO; entradas y CSV en carpetas locales.
+  # El bucket lo crea el propio pipeline (storage.ensure_root), esperando a que MinIO responda.
   pipeline:
     build: .
     image: cedh-card-performance:latest
@@ -43,8 +27,7 @@ services:
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
     depends_on:
-      minio-init:
-        condition: service_completed_successfully
+      - minio
     volumes:
       - ./data/input:/app/data/input       # tu lista de Moxfield
       - ./data/exports:/app/data/exports   # CSV para Power BI

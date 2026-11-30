@@ -33,7 +33,7 @@ docker-test:
 	docker compose run --rm --entrypoint pytest pipeline -q
 
 minio-up:
-	docker compose up -d minio minio-init
+	docker compose up -d minio
 
 minio-down:
 	docker compose stop minio

@@ -146,6 +146,8 @@ logit(p) = b0 + b_nivel · logit(nivel del jugador) + Σ b_k · lleva_carta_k
 | PySpark 3.5 usa `distutils` (eliminado en Python 3.12) | Fallos en `toPandas()` y al importar `pyspark.ml` | Exportar CSV con Spark y añadir `setuptools` |
 | Python 3.14 del sistema no soportado por PySpark 3.5 | Workers de Spark que fallan | Entorno fijado a Python 3.12 con `uv` |
 | `pathlib` convierte `s3a://bucket` en `s3a:/bucket` | Rutas S3 rotas | Clase `LakePath`: admite `/` pero conserva el esquema |
+| MinIO retiró sus imágenes de Docker Hub (oct. 2025) | `pull access denied for minio/mc` | Imagen gratuita de Chainguard; el pipeline crea el bucket con reintentos, sin depender de `mc` |
+| Silver + Gold + modelo en una sola sesión de Spark dentro de Docker | El proceso Java muere en el modelo (`Answer from Java side is empty`) | `all` lanza cada paso de Spark en su propio proceso y Gold libera la caché |
 
 ---
 
@@ -168,7 +170,7 @@ python -m cedh_pipeline.run all                  # ingest + silver + gold + mode
 cp .env.example .env
 make docker-build
 make docker-test
-make docker-run      # levanta MinIO, crea el bucket y ejecuta el pipeline completo
+make docker-run      # levanta MinIO y ejecuta el pipeline completo (el bucket se crea solo)
 ```
 
 La consola de MinIO queda en http://localhost:9001 (usuario y contraseña: `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` del `.env`). Ahí se ven las carpetas `bronze/`, `silver/` y `gold/` del bucket `cedh-lake`.
@@ -176,7 +178,7 @@ La consola de MinIO queda en http://localhost:9001 (usuario y contraseña: `MINI
 ### Opción C — Local contra MinIO
 
 ```bash
-make minio-up        # solo MinIO + bucket
+make minio-up        # solo MinIO (el bucket lo crea la ingesta)
 # en .env: LAKE_ROOT=s3a://cedh-lake, S3_ENDPOINT=http://localhost:9000 y las claves AWS_*
 python -m cedh_pipeline.run all
 ```

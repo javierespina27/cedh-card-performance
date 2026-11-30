@@ -283,3 +283,5 @@ def run(spark: SparkSession, cfg: Settings = default_settings) -> None:
         # CSV pequeño para Power BI / Excel
         export_csv(df, cfg.exports / f"{name}.csv")
         log.info("Gold: %s escrita (+ exports/%s.csv)", name, name)
+
+    spark.catalog.clearCache()  # liberar memoria antes del siguiente paso
