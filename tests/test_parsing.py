@@ -1,3 +1,5 @@
+import pytest
+
 from cedh_pipeline import parsing
 from cedh_pipeline.gold.card_performance import wilson_interval
 from cedh_pipeline.ingest.topdeck import date_windows
@@ -64,6 +66,16 @@ def test_aliases(tmp_path):
     assert parsing.apply_alias("cow-tapult", aliases) == "Goblin Bombardment"
     assert parsing.apply_alias("Sol Ring", aliases) == "Sol Ring"
     assert parsing.load_aliases(tmp_path / "no_existe.csv") == {}
+
+
+def test_benjamini_hochberg():
+    from cedh_pipeline.gold.card_performance import benjamini_hochberg
+    q = benjamini_hochberg([0.01, 0.04, 0.03, 0.2])
+    assert q[0] == pytest.approx(0.04)
+    assert q[1] == pytest.approx(0.04 * 4 / 3)
+    assert q[2] == pytest.approx(0.04 * 4 / 3)
+    assert q[3] == pytest.approx(0.2)
+    assert benjamini_hochberg([]) == []
 
 
 def test_wilson_interval():

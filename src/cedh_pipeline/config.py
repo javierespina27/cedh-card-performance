@@ -56,7 +56,10 @@ class Settings:
         )
     )
     min_games: int = field(default_factory=lambda: int(_env("MIN_GAMES", "30")))
-    min_players: int = field(default_factory=lambda: int(_env("MIN_PLAYERS", "5")))
+    min_players: int = field(default_factory=lambda: int(_env("MIN_PLAYERS", "10")))
+    min_decks: int = field(default_factory=lambda: int(_env("MIN_DECKS", "30")))
+    fdr_alpha: float = field(default_factory=lambda: float(_env("FDR_ALPHA", "0.05")))
+    recent_days: int = field(default_factory=lambda: int(_env("RECENT_DAYS", "90")))
     # Clasificación cEDH: media de staples competitivos por mazo en el torneo
     cedh_min_staple_index: float = field(
         default_factory=lambda: float(_env("CEDH_MIN_STAPLE_INDEX", "6"))

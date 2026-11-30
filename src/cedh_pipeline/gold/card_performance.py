@@ -29,6 +29,21 @@ log = logging.getLogger(__name__)
 
 Z = 1.96
 EPOCH_MTG = "1993-08-05"
+# Tipos que no forman parte del mazo principal aunque aparezcan en la lista
+NON_DECK_TYPES = r"(?i)\bstickers?\b|attraction|contraption"
+
+
+def benjamini_hochberg(pvalues: list[float]) -> list[float]:
+    """q-valores de Benjamini-Hochberg (mismo orden que la entrada)."""
+    m = len(pvalues)
+    order = sorted(range(m), key=lambda i: pvalues[i])
+    q = [1.0] * m
+    running = 1.0
+    for rank in range(m, 0, -1):
+        i = order[rank - 1]
+        running = min(running, pvalues[i] * m / rank)
+        q[i] = running
+    return q
 
 
 def wilson_interval(wins: float, n: float, z: float = Z) -> tuple[float, float]:
@@ -86,6 +101,7 @@ def build_card_performance(spark: SparkSession, cfg: Settings) -> DataFrame:
         _read(spark, cfg.silver / "deck_cards").filter(~F.col("is_commander"))
         .join(F.broadcast(decks.select("deck_id")), "deck_id")
         .join(cards, "card_name_norm", "left")
+        .filter(~F.coalesce(F.col("type_line"), F.lit("")).rlike(NON_DECK_TYPES))
         .withColumn("card_key", F.coalesce("oracle_id", "card_name_norm"))
         .withColumn("card", F.coalesce("card", "card_name"))
         .select("deck_id", "card_key", "card", "released_at", "type_line", "mana_value", "price_eur")
@@ -138,13 +154,30 @@ def build_card_performance(spark: SparkSession, cfg: Settings) -> DataFrame:
     se = F.sqrt(F.col("winrate_con") * (1 - F.col("winrate_con")) / F.col("g_con")
                 + F.col("winrate_sin") * (1 - F.col("winrate_sin")) / F.col("g_sin"))
     perf = (perf
+            .withColumn("se_delta", se)
             .withColumn("delta_ic_bajo", F.col("delta") - Z * se)
             .withColumn("delta_ic_alto", F.col("delta") + Z * se)
             .withColumn("muestra_suficiente",
-                        (F.col("g_con") >= cfg.min_games) & (F.col("g_sin") >= cfg.min_games)
+                        (F.col("decks_con") >= cfg.min_decks) & (F.col("decks_sin") >= cfg.min_decks)
+                        & (F.col("g_con") >= cfg.min_games) & (F.col("g_sin") >= cfg.min_games)
                         & (F.col("jugadores_con") >= cfg.min_players))
-            .withColumn("significativo", F.col("muestra_suficiente") & (
-                (F.col("delta_ic_bajo") > 0) | (F.col("delta_ic_alto") < 0))))
+            .withColumn("significativo_sin_corregir", F.col("muestra_suficiente") & (
+                (F.col("delta_ic_bajo") > 0) | (F.col("delta_ic_alto") < 0)))
+            .cache())
+
+    # Comparaciones múltiples: con cientos de cartas, ~5 % saldrían "significativas"
+    # por azar. Benjamini-Hochberg controla la proporción de falsos descubrimientos.
+    rows = (perf.filter(F.col("muestra_suficiente") & (F.col("se_delta") > 0))
+            .select("card_key", "delta", "se_delta").collect())
+    pvals = [math.erfc(abs(r.delta / r.se_delta) / math.sqrt(2)) for r in rows]
+    qvals = benjamini_hochberg(pvals)
+    fdr = spark.createDataFrame([(r.card_key, p, q) for r, p, q in zip(rows, pvals, qvals)],
+                                "card_key string, p_valor double, q_valor double")
+    log.info("Gold: %d cartas comparables, %d significativas tras FDR (alpha=%.2f)",
+             len(rows), sum(q < cfg.fdr_alpha for q in qvals), cfg.fdr_alpha)
+    perf = (perf.join(F.broadcast(fdr), "card_key", "left")
+            .withColumn("significativo", F.coalesce(
+                F.col("muestra_suficiente") & (F.col("q_valor") < cfg.fdr_alpha), F.lit(False))))
 
     # Marcar las cartas de mi lista (y añadir las que no tengan datos)
     my_deck_path = cfg.silver / "my_deck"
@@ -163,7 +196,8 @@ def build_card_performance(spark: SparkSession, cfg: Settings) -> DataFrame:
         perf = (perf.join(mine, "card_key", "full_outer")
                 .withColumn("card", F.coalesce("card", "card_mine")).drop("card_mine")
                 .fillna({"en_mi_mazo": False, "decks_con": 0, "g_con": 0,
-                         "muestra_suficiente": False, "significativo": False}))
+                         "muestra_suficiente": False, "significativo": False,
+                         "significativo_sin_corregir": False}))
     except Exception:  # noqa: BLE001 - la tabla puede no existir
         log.warning("No hay silver/my_deck; la columna en_mi_mazo será siempre False")
         perf = perf.withColumn("en_mi_mazo", F.lit(False))
@@ -174,7 +208,7 @@ def build_card_performance(spark: SparkSession, cfg: Settings) -> DataFrame:
         "decks_con", "decks_sin", "inclusion", "jugadores_con",
         "g_con", "w_con", "d_con", "winrate_con", "winrate_con_ic_bajo", "winrate_con_ic_alto",
         "g_sin", "winrate_sin", "delta", "delta_ic_bajo", "delta_ic_alto",
-        "muestra_suficiente", "significativo",
+        "muestra_suficiente", "significativo", "p_valor", "q_valor", "significativo_sin_corregir",
     ).orderBy(F.col("muestra_suficiente").desc(), F.col("delta").desc_nulls_last())
 
 
@@ -206,11 +240,45 @@ def export_csv(df: DataFrame, dest) -> None:
     shutil.rmtree(tmp)
 
 
+def build_trend(perf_all: DataFrame, perf_recent: DataFrame) -> DataFrame:
+    """Compara el delta de todo el periodo con el de los últimos días."""
+    recent = perf_recent.select(
+        "card_key",
+        F.col("decks_con").alias("decks_con_reciente"),
+        F.col("inclusion").alias("inclusion_reciente"),
+        F.col("delta").alias("delta_reciente"),
+        F.col("delta_ic_bajo").alias("delta_ic_bajo_reciente"),
+        F.col("delta_ic_alto").alias("delta_ic_alto_reciente"),
+        F.col("muestra_suficiente").alias("muestra_suficiente_reciente"),
+        F.col("significativo").alias("significativo_reciente"))
+    return (perf_all.select("card", "card_key", "en_mi_mazo", "decks_con", "inclusion",
+                            "delta", "delta_ic_bajo", "delta_ic_alto", "significativo")
+            .join(recent, "card_key", "left")
+            .withColumn("cambio_delta", F.col("delta_reciente") - F.col("delta"))
+            .orderBy(F.col("en_mi_mazo").desc(), F.col("delta_reciente").asc_nulls_last()))
+
+
 def run(spark: SparkSession, cfg: Settings = default_settings) -> None:
+    import dataclasses
+    from datetime import timedelta
+
     fmt = table_format()
     cfg.exports.mkdir(parents=True, exist_ok=True)
-    for name, df in [("card_performance", build_card_performance(spark, cfg)),
-                     ("pair_summary", build_pair_summary(spark, cfg))]:
+
+    perf_all = build_card_performance(spark, cfg).cache()
+    tables = [("card_performance", perf_all), ("pair_summary", build_pair_summary(spark, cfg))]
+
+    last = _read(spark, cfg.silver / "standings").agg(F.max("start_date")).first()[0]
+    if last is not None:
+        recent_from = (last - timedelta(days=cfg.recent_days)).isoformat()
+        cfg_recent = dataclasses.replace(
+            cfg, gold_from=max(d for d in (cfg.gold_from, recent_from) if d))
+        log.info("Gold: periodo reciente desde %s", cfg_recent.gold_from)
+        perf_recent = build_card_performance(spark, cfg_recent).cache()
+        tables += [("card_performance_recent", perf_recent),
+                   ("card_trend", build_trend(perf_all, perf_recent))]
+
+    for name, df in tables:
         df.write.format(fmt).mode("overwrite").option("overwriteSchema", "true").save(str(cfg.gold / name))
         # CSV pequeño para Power BI / Excel
         export_csv(df, cfg.exports / f"{name}.csv")

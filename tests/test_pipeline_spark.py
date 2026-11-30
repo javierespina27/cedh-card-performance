@@ -36,7 +36,8 @@ def _write_bronze(base):
          "topCut": 4, "swissNum": 5, "_ingested_at": "2026-11-28T00:00:00",
          "standings": [
              {"name": "Javi", "id": "p1", "wins": 4, "draws": 1, "losses": 0,
-              "decklist": TD + "1 Sol Ring\n1 Mana Crypt\n1 Nueva Carta\n1 Cow-tapult"},
+              "decklist": TD + "1 Sol Ring\n1 Mana Crypt\n1 Nueva Carta\n1 Cow-tapult"
+                          + "\n~~Stickers~~\n1 Eldrazi Guacamole Tightrope"},
              {"name": "Ana", "id": "p2", "wins": 2, "draws": 1, "losses": 2,
               "deckObj": {"Commanders": {"Tymna the Weaver": {"count": 1}, "Dargo, the Shipwrecker": {"count": 1}},
                           "Mainboard": {"Sol Ring": {"count": 1}, "Goblin Bombardment": {"count": 1}}}},
@@ -79,7 +80,7 @@ def _write_bronze(base):
 def test_end_to_end(spark, tmp_path, monkeypatch):
     _write_bronze(tmp_path)
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    cfg = Settings(data_dir=tmp_path, min_games=1, min_players=1, cedh_min_staple_index=0)
+    cfg = Settings(data_dir=tmp_path, min_games=1, min_players=1, min_decks=1, cedh_min_staple_index=0)
     import dataclasses
     cfg = dataclasses.replace(cfg, aliases_file=tmp_path / "aliases.csv")
 
@@ -108,6 +109,12 @@ def test_end_to_end(spark, tmp_path, monkeypatch):
     assert perf["Goblin Bombardment"].en_mi_mazo is True
     assert "Cow-tapult" not in perf
 
+    # Las hojas de pegatinas no son cartas del mazo
+    assert "Eldrazi Guacamole Tightrope" not in perf
+
+    # FDR: q-valor >= p-valor siempre
+    assert all(r.q_valor >= r.p_valor for r in perf.values() if r.q_valor is not None)
+
     # Nueva Carta: el torneo de enero (Luis) queda fuera por fecha de salida -> sin = Ana (2/5)
     assert perf["Nueva Carta"].winrate_sin == pytest.approx(0.4)
     assert perf["Nueva Carta"].decks_sin == 1
@@ -123,6 +130,11 @@ def test_end_to_end(spark, tmp_path, monkeypatch):
     transform.build_tournament_competitiveness(spark, strict)
     assert card_performance.target_decks(spark, strict).count() == 0
     transform.build_tournament_competitiveness(spark, cfg)
+
+    # run(): escribe todas las tablas Gold y sus CSV, incluida la comparación por periodo
+    card_performance.run(spark, cfg)
+    for name in ["card_performance", "pair_summary", "card_performance_recent", "card_trend"]:
+        assert (tmp_path / "exports" / f"{name}.csv").exists()
 
     summary = card_performance.build_pair_summary(spark, cfg).collect()
     assert {r.mes for r in summary} == {"2026-01", "2026-03"}

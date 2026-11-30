@@ -159,7 +159,10 @@ def build_topdeck(spark: SparkSession, cfg: Settings) -> None:
                 F.col("c.quantity").alias("quantity"),
                 F.col("c.section").alias("section"))
         .withColumn("is_commander", F.lower("section").isin(*parsing.COMMANDER_SECTIONS))
-        .filter(~F.lower("section").isin("sideboard", "maybeboard", "considering"))
+        # Fuera banquillo, maybeboard y "mazos" que no son el mazo principal (Unfinity)
+        .filter(~F.lower("section").isin("sideboard", "maybeboard", "considering",
+                                         "stickers", "sticker", "sticker sheets",
+                                         "attractions", "attraction", "contraptions"))
     )
     # Reimpresiones con otro nombre -> nombre original (config/card_aliases.csv)
     aliases = parsing.load_aliases(cfg.aliases_file)
