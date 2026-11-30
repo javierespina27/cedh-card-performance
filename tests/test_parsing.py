@@ -56,6 +56,16 @@ def test_leader_fallback():
         "Dargo, the Shipwrecker", "Tymna the Weaver"]
 
 
+def test_aliases(tmp_path):
+    f = tmp_path / "aliases.csv"
+    f.write_text("# comentario\nalias,canonical\nCow-tapult,Goblin Bombardment\n", encoding="utf-8")
+    aliases = parsing.load_aliases(f)
+    assert parsing.apply_alias("Cow-tapult", aliases) == "Goblin Bombardment"
+    assert parsing.apply_alias("cow-tapult", aliases) == "Goblin Bombardment"
+    assert parsing.apply_alias("Sol Ring", aliases) == "Sol Ring"
+    assert parsing.load_aliases(tmp_path / "no_existe.csv") == {}
+
+
 def test_wilson_interval():
     low, high = wilson_interval(25, 100)
     assert 0.17 < low < 0.18 and 0.34 < high < 0.35

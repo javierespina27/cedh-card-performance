@@ -36,10 +36,10 @@ def _write_bronze(base):
          "topCut": 4, "swissNum": 5, "_ingested_at": "2026-11-28T00:00:00",
          "standings": [
              {"name": "Javi", "id": "p1", "wins": 4, "draws": 1, "losses": 0,
-              "decklist": TD + "1 Sol Ring\n1 Mana Crypt\n1 Nueva Carta"},
+              "decklist": TD + "1 Sol Ring\n1 Mana Crypt\n1 Nueva Carta\n1 Cow-tapult"},
              {"name": "Ana", "id": "p2", "wins": 2, "draws": 1, "losses": 2,
               "deckObj": {"Commanders": {"Tymna the Weaver": {"count": 1}, "Dargo, the Shipwrecker": {"count": 1}},
-                          "Mainboard": {"Sol Ring": {"count": 1}}}},
+                          "Mainboard": {"Sol Ring": {"count": 1}, "Goblin Bombardment": {"count": 1}}}},
              {"name": "Otro", "id": "p3", "wins": 3, "draws": 0, "losses": 2,
               "decklist": "~~Commanders~~\n1 Kinnan, Bonder Prodigy\n~~Mainboard~~\n1 Sol Ring"},
          ]},
@@ -69,15 +69,19 @@ def _write_bronze(base):
     sc.mkdir(parents=True)
     (sc / "cards.jsonl").write_text("\n".join(json.dumps(c) for c in cards))
 
+    (base / "aliases.csv").write_text("alias,canonical\nCow-tapult,Goblin Bombardment\n")
+
     deck = base / "input"
     deck.mkdir()
-    (deck / "my_deck.txt").write_text("1 Tymna the Weaver (CM2) 49\n1 Sol Ring\n1 Carta Que Nadie Juega")
+    (deck / "my_deck.txt").write_text("1 Tymna the Weaver (CM2) 49\n1 Sol Ring\n1 Carta Que Nadie Juega\n1 Cow-tapult")
 
 
 def test_end_to_end(spark, tmp_path, monkeypatch):
     _write_bronze(tmp_path)
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    cfg = Settings(data_dir=tmp_path, min_games=1, cedh_min_staple_index=0)
+    cfg = Settings(data_dir=tmp_path, min_games=1, min_players=1, cedh_min_staple_index=0)
+    import dataclasses
+    cfg = dataclasses.replace(cfg, aliases_file=tmp_path / "aliases.csv")
 
     transform.run(spark, cfg)
     standings = spark.read.parquet(str(tmp_path / "silver" / "standings"))
@@ -90,9 +94,19 @@ def test_end_to_end(spark, tmp_path, monkeypatch):
     assert perf["Sol Ring"].winrate_con == pytest.approx(6 / 15)
     assert perf["Sol Ring"].en_mi_mazo is True
 
-    # Mana Crypt: solo Javi (4/5); "sin" = Ana + Luis = 2/10
+    # Mana Crypt: solo Javi (4/5). Se ve por primera vez en marzo, así que el torneo
+    # de enero (Luis) no cuenta: "sin" = Ana = 2/5
     assert perf["Mana Crypt"].winrate_con == pytest.approx(0.8)
-    assert perf["Mana Crypt"].winrate_sin == pytest.approx(0.2)
+    assert perf["Mana Crypt"].winrate_sin == pytest.approx(0.4)
+    # Sol Ring está en todos los mazos: no hay grupo "sin" -> no es comparable
+    assert perf["Sol Ring"].muestra_suficiente is False
+    # Ninguna inclusión puede superar el 100 %
+    assert all(r.inclusion is None or r.inclusion <= 1 for r in perf.values())
+
+    # Alias: Cow-tapult (Javi) y Goblin Bombardment (Ana) cuentan como la misma carta
+    assert perf["Goblin Bombardment"].decks_con == 2
+    assert perf["Goblin Bombardment"].en_mi_mazo is True
+    assert "Cow-tapult" not in perf
 
     # Nueva Carta: el torneo de enero (Luis) queda fuera por fecha de salida -> sin = Ana (2/5)
     assert perf["Nueva Carta"].winrate_sin == pytest.approx(0.4)

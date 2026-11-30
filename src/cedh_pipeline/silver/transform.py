@@ -161,6 +161,17 @@ def build_topdeck(spark: SparkSession, cfg: Settings) -> None:
         .withColumn("is_commander", F.lower("section").isin(*parsing.COMMANDER_SECTIONS))
         .filter(~F.lower("section").isin("sideboard", "maybeboard", "considering"))
     )
+    # Reimpresiones con otro nombre -> nombre original (config/card_aliases.csv)
+    aliases = parsing.load_aliases(cfg.aliases_file)
+    if aliases:
+        log.info("  aplicando %d alias de cartas", len(aliases))
+        amap = spark.createDataFrame(
+            [(k, v, parsing.normalize_card_name(v)) for k, v in aliases.items()],
+            "card_name_norm string, canon_name string, canon_norm string")
+        deck_cards = (deck_cards.join(F.broadcast(amap), "card_name_norm", "left")
+                      .withColumn("card_name", F.coalesce("canon_name", "card_name"))
+                      .withColumn("card_name_norm", F.coalesce("canon_norm", "card_name_norm"))
+                      .drop("canon_name", "canon_norm"))
     _write(deck_cards, cfg.silver / "deck_cards")
     standings.unpersist()
 
@@ -196,6 +207,8 @@ def build_my_deck(spark: SparkSession, cfg: Settings) -> None:
         log.warning("No existe %s; se omite silver/my_deck", path)
         return
     rows = parsing.parse_decklist_text(path.read_text(encoding="utf-8"))
+    aliases = parsing.load_aliases(cfg.aliases_file)
+    rows = [(parsing.apply_alias(n, aliases), q, s) for n, q, s in rows]
     data = [(n, parsing.normalize_card_name(n), q, s) for n, q, s in rows]
     df = spark.createDataFrame(data, "card_name string, card_name_norm string, quantity int, section string")
     _write(df.dropDuplicates(["card_name_norm"]), cfg.silver / "my_deck")

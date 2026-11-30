@@ -92,6 +92,15 @@ def build_card_performance(spark: SparkSession, cfg: Settings) -> DataFrame:
         .dropDuplicates(["deck_id", "card_key"])
     )
 
+    # Primera aparición de cada carta en CUALQUIER lista de TopDeck (todos los torneos):
+    # a partir de esa fecha la carta estaba disponible para jugarse.
+    first_seen = (
+        _read(spark, cfg.silver / "deck_cards")
+        .join(cards.select("card_name_norm", "oracle_id"), "card_name_norm", "left")
+        .withColumn("card_key", F.coalesce("oracle_id", "card_name_norm"))
+        .groupBy("card_key").agg(F.min("start_date").alias("first_seen"))
+    )
+
     con = (deck_cards.join(decks, "deck_id")
            .groupBy("card_key")
            .agg(F.first("card").alias("card"),
@@ -106,7 +115,8 @@ def build_card_performance(spark: SparkSession, cfg: Settings) -> DataFrame:
                 F.sum("games").alias("g_con")))
 
     # Totales de la pareja SOLO en torneos posteriores a la salida de cada carta
-    released = con.select("card_key", F.coalesce("released_at", F.to_date(F.lit(EPOCH_MTG))).alias("rel"))
+    con = con.join(first_seen, "card_key", "left")
+    released = con.select("card_key", F.coalesce("first_seen", F.to_date(F.lit(EPOCH_MTG))).alias("rel"))
     totals = (released.join(F.broadcast(decks), F.col("start_date") >= F.col("rel"))
               .groupBy("card_key")
               .agg(F.count("deck_id").alias("decks_tot"),
@@ -130,7 +140,9 @@ def build_card_performance(spark: SparkSession, cfg: Settings) -> DataFrame:
     perf = (perf
             .withColumn("delta_ic_bajo", F.col("delta") - Z * se)
             .withColumn("delta_ic_alto", F.col("delta") + Z * se)
-            .withColumn("muestra_suficiente", F.col("g_con") >= cfg.min_games)
+            .withColumn("muestra_suficiente",
+                        (F.col("g_con") >= cfg.min_games) & (F.col("g_sin") >= cfg.min_games)
+                        & (F.col("jugadores_con") >= cfg.min_players))
             .withColumn("significativo", F.col("muestra_suficiente") & (
                 (F.col("delta_ic_bajo") > 0) | (F.col("delta_ic_alto") < 0))))
 
@@ -158,7 +170,7 @@ def build_card_performance(spark: SparkSession, cfg: Settings) -> DataFrame:
 
     decks.unpersist()
     return perf.select(
-        "card", "card_key", "en_mi_mazo", "type_line", "mana_value", "price_eur", "released_at",
+        "card", "card_key", "en_mi_mazo", "type_line", "mana_value", "price_eur", "first_seen",
         "decks_con", "decks_sin", "inclusion", "jugadores_con",
         "g_con", "w_con", "d_con", "winrate_con", "winrate_con_ic_bajo", "winrate_con_ic_alto",
         "g_sin", "winrate_sin", "delta", "delta_ic_bajo", "delta_ic_alto",
@@ -182,6 +194,18 @@ def build_pair_summary(spark: SparkSession, cfg: Settings) -> DataFrame:
             .orderBy("mes"))
 
 
+def export_csv(df: DataFrame, dest) -> None:
+    """Escribe un único CSV con Spark (sin pasar por pandas)."""
+    import shutil
+    from pathlib import Path
+    dest = Path(dest)
+    tmp = dest.with_suffix(".tmp_csv")
+    df.coalesce(1).write.mode("overwrite").option("header", True).csv(str(tmp))
+    part = next(tmp.glob("part-*.csv"))
+    shutil.move(str(part), str(dest))
+    shutil.rmtree(tmp)
+
+
 def run(spark: SparkSession, cfg: Settings = default_settings) -> None:
     fmt = table_format()
     cfg.exports.mkdir(parents=True, exist_ok=True)
@@ -189,5 +213,5 @@ def run(spark: SparkSession, cfg: Settings = default_settings) -> None:
                      ("pair_summary", build_pair_summary(spark, cfg))]:
         df.write.format(fmt).mode("overwrite").option("overwriteSchema", "true").save(str(cfg.gold / name))
         # CSV pequeño para Power BI / Excel
-        df.toPandas().to_csv(cfg.exports / f"{name}.csv", index=False, encoding="utf-8-sig")
+        export_csv(df, cfg.exports / f"{name}.csv")
         log.info("Gold: %s escrita (+ exports/%s.csv)", name, name)

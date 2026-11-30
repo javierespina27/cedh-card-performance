@@ -1,0 +1,5 @@
+# Reimpresiones con otro nombre que deben contar como la misma carta.
+# Una línea por alias: nombre_alternativo,nombre_original
+alias,canonical
+Cow-tapult,Goblin Bombardment
+Knights of San d'Oria,Ranger-Captain of Eos

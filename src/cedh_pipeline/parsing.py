@@ -135,6 +135,28 @@ def extract_commanders(cards: list[tuple[str, int, str]], leader: str | None = N
     return commanders
 
 
+def load_aliases(path) -> dict[str, str]:
+    """Lee alias,canonical -> {nombre_normalizado_del_alias: nombre_canónico}."""
+    import csv
+    from pathlib import Path
+
+    p = Path(path)
+    if not p.exists():
+        return {}
+    with p.open(encoding="utf-8") as fh:
+        lines = [line for line in fh if line.strip() and not line.lstrip().startswith("#")]
+    aliases = {}
+    for row in csv.DictReader(lines):
+        alias, canonical = (row.get("alias") or "").strip(), (row.get("canonical") or "").strip()
+        if alias and canonical:
+            aliases[normalize_card_name(alias)] = canonical
+    return aliases
+
+
+def apply_alias(name: str, aliases: dict[str, str]) -> str:
+    return aliases.get(normalize_card_name(name), name)
+
+
 def commander_key(commanders: list[str] | tuple[str, ...]) -> str:
     """Clave estable de la pareja: nombres normalizados, ordenados y unidos por ' + '."""
     return " + ".join(sorted(filter(None, (normalize_card_name(c) for c in commanders))))

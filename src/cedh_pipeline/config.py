@@ -56,6 +56,7 @@ class Settings:
         )
     )
     min_games: int = field(default_factory=lambda: int(_env("MIN_GAMES", "30")))
+    min_players: int = field(default_factory=lambda: int(_env("MIN_PLAYERS", "5")))
     # Clasificación cEDH: media de staples competitivos por mazo en el torneo
     cedh_min_staple_index: float = field(
         default_factory=lambda: float(_env("CEDH_MIN_STAPLE_INDEX", "6"))
@@ -63,6 +64,11 @@ class Settings:
     only_cedh: bool = field(default_factory=lambda: _env("ONLY_CEDH", "true").lower() == "true")
     gold_from: str | None = field(default_factory=lambda: _env("GOLD_FROM"))  # YYYY-MM-DD
     gold_to: str | None = field(default_factory=lambda: _env("GOLD_TO"))
+
+    # --- Alias de cartas (reimpresiones con otro nombre) ---
+    aliases_file: Path = field(
+        default_factory=lambda: Path(_env("CARD_ALIASES_FILE", "config/card_aliases.csv"))
+    )
 
     # --- Rutas ---
     data_dir: Path = field(default_factory=lambda: Path(_env("DATA_DIR", "data")))
