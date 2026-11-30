@@ -43,3 +43,25 @@ jobs:
           USE_DELTA: "false"
           SPARK_DRIVER_MEMORY: "2g"
         run: pytest -q
+
+  dag:
+    name: validar DAG de Airflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar Airflow 3.4
+        run: |
+          python -m pip install --upgrade pip
+          pip install "apache-airflow==3.4.0" pytest
+
+      - name: Test del DAG
+        run: pytest -q tests/test_dag.py

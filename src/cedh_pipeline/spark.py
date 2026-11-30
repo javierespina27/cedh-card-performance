@@ -36,6 +36,9 @@ def get_spark(app_name: str = "cedh-card-performance") -> SparkSession:
         .config("spark.sql.shuffle.partitions", os.getenv("SPARK_SHUFFLE_PARTITIONS", "16"))
     )
 
+    if os.getenv("SPARK_IVY_DIR"):  # caché de jars (Delta, S3A) en una carpeta conocida
+        builder = builder.config("spark.jars.ivy", os.environ["SPARK_IVY_DIR"])
+
     packages: list[str] = []
     if os.getenv("LAKE_ROOT", "").startswith(("s3a://", "s3://")):
         builder = _configure_s3a(builder)

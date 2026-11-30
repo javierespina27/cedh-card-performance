@@ -36,6 +36,49 @@ services:
       - ivy-cache:/root/.ivy2              # jars de Delta y S3A: se descargan una vez
     command: ["all"]
 
+  # Orquestación: Airflow 3 en modo standalone (servidor web, scheduler y procesador
+  # de DAGs en un contenedor, LocalExecutor + SQLite). UI: http://localhost:8080
+  # Solo arranca con el perfil:  docker compose --profile airflow up -d
+  airflow:
+    profiles: ["airflow"]
+    build:
+      context: .
+      dockerfile: Dockerfile.airflow
+    image: cedh-airflow:latest
+    command: standalone
+    user: "${AIRFLOW_UID:-50000}:0"
+    env_file: .env
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Europe/Madrid
+      AIRFLOW__CORE__PARALLELISM: "4"   # el DAG nunca ejecuta más de 2 tareas a la vez: menos procesos, menos memoria
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"   # sin login: solo para uso local
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/db/airflow.db
+      CEDH_PROJECT_DIR: /opt/cedh
+      CEDH_PYTHON: /opt/cedh-venv/bin/python
+      DATA_DIR: /opt/cedh/data
+      SPARK_IVY_DIR: /opt/cedh/.ivy2
+      LAKE_ROOT: s3a://${LAKE_BUCKET:-cedh-lake}
+      S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    ports:
+      - "8080:8080"
+    depends_on:
+      - minio
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./src:/opt/cedh/src
+      - ./config:/opt/cedh/config
+      - ./data/input:/opt/cedh/data/input
+      - ./data/exports:/opt/cedh/data/exports
+      - airflow-db:/opt/airflow/db
+      - airflow-logs:/opt/airflow/logs
+      - airflow-ivy:/opt/cedh/.ivy2
+
 volumes:
   minio-data:
   ivy-cache:
+  airflow-db:
+  airflow-logs:
+  airflow-ivy:

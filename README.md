@@ -82,6 +82,26 @@ El lago (Bronze, Silver, Gold) puede vivir en una carpeta local o en un bucket c
 - Las entradas (`data/input`, `config/`) y los CSV para Power BI (`data/exports`) siguen siendo locales.
 - `tests/test_storage.py` prueba la ingesta contra un **servidor S3 simulado** (moto), así que la CI cubre también el modo S3.
 
+## Orquestación con Airflow
+
+Un DAG de **Airflow 3.4** (`dags/cedh_pipeline_dag.py`) ejecuta el pipeline cada día a las 06:37 (hora de Madrid):
+
+```
+ingest_topdeck ──┐
+                 ├──► silver ──► gold ──► model
+ingest_scryfall ─┘
+```
+
+![DAG cedh_card_performance en Airflow](docs/airflow_dag.png)
+
+- **Las ingestas corren en paralelo**: no dependen entre sí.
+- **Cada paso de Spark es una tarea y un proceso**: la memoria de la JVM se libera entre pasos y, si falla uno, Airflow reintenta solo ese (2 reintentos con espera exponencial y timeout por tarea).
+- **`max_active_runs=1`**: nunca hay dos ejecuciones escribiendo a la vez en el mismo lago. **`catchup=False`**: al activarlo no recalcula días pasados.
+- **Todas las tareas son idempotentes**: relanzar una no duplica datos.
+- **Entorno aislado**: el pipeline se instala en su propio entorno virtual dentro de la imagen de Airflow (`Dockerfile.airflow`), para que PySpark y Delta no entren en conflicto con las dependencias de Airflow.
+- **Ligero**: modo `standalone` (servidor web, scheduler y procesador de DAGs en un contenedor) con LocalExecutor y SQLite. En producción se usaría PostgreSQL y componentes separados.
+- **Validado en la CI**: un job instala Airflow 3.4 y comprueba que el DAG se importa sin errores y tiene las dependencias, el horario y los reintentos esperados.
+
 ## Metodología
 
 ### 1. ¿Torneo cEDH o casual?
@@ -147,6 +167,8 @@ logit(p) = b0 + b_nivel · logit(nivel del jugador) + Σ b_k · lleva_carta_k
 | Python 3.14 del sistema no soportado por PySpark 3.5 | Workers de Spark que fallan | Entorno fijado a Python 3.12 con `uv` |
 | `pathlib` convierte `s3a://bucket` en `s3a:/bucket` | Rutas S3 rotas | Clase `LakePath`: admite `/` pero conserva el esquema |
 | MinIO retiró sus imágenes de Docker Hub (oct. 2025) | `pull access denied for minio/mc` | Imagen gratuita de Chainguard; el pipeline crea el bucket con reintentos, sin depender de `mc` |
+| La imagen de Airflow 3.4 usa Debian 13, sin Java 17 en sus paquetes | `openjdk-17-jre-headless has no installation candidate` | Copiar Java 17 de la imagen oficial `eclipse-temurin:17-jre` (misma versión que el pipeline y la CI) |
+| La imagen de Airflow instala con `pip --user`, incompatible con un entorno virtual | Fallo al instalar el pipeline en su venv | `PIP_USER=false` al instalar en el venv del pipeline |
 | Silver + Gold + modelo en una sola sesión de Spark dentro de Docker | El proceso Java muere en el modelo (`Answer from Java side is empty`) | `all` lanza cada paso de Spark en su propio proceso y Gold libera la caché |
 
 ---
@@ -189,6 +211,16 @@ La primera ejecución descarga los jars de Delta Lake, que quedan en caché. La 
 
 Exporta tu mazo desde Moxfield (*Export → Text*) y guárdalo en `data/input/my_deck.txt`. Si alguna carta es una reimpresión con otro nombre, añádela a `config/card_aliases.csv`.
 
+### Opción D — Orquestado con Airflow
+
+```bash
+echo "AIRFLOW_UID=$(id -u)" >> .env    # para que Airflow pueda escribir en data/exports
+make airflow-build
+make airflow-up                        # MinIO + Airflow
+```
+
+Abre http://localhost:8080, activa el DAG `cedh_card_performance` y lánzalo con ▶. Sin login: es una configuración solo para uso local. Para pararlo: `make airflow-down`.
+
 ### Pasos sueltos
 
 ```bash
@@ -220,6 +252,7 @@ Los resultados quedan en `data/gold/` (Delta) y en `data/exports/*.csv` para Pow
 
 ```
 ├── config/card_aliases.csv        # reimpresiones con otro nombre
+├── dags/cedh_pipeline_dag.py      # DAG diario de Airflow
 ├── src/cedh_pipeline/
 │   ├── config.py                  # configuración desde .env
 │   ├── spark.py                   # SparkSession + Delta (+ S3A si el lago está en S3)
@@ -233,7 +266,7 @@ Los resultados quedan en `data/gold/` (Delta) y en `data/exports/*.csv` para Pow
 │   └── run.py                     # CLI
 ├── tests/                         # unitarios, end-to-end y validación del modelo
 ├── data/input/my_deck.txt
-└── Dockerfile · docker-compose.yml · Makefile
+└── Dockerfile · Dockerfile.airflow · docker-compose.yml · Makefile
 ```
 
 ## Roadmap
@@ -244,7 +277,7 @@ Los resultados quedan en `data/gold/` (Delta) y en `data/exports/*.csv` para Pow
 - [x] Modelo MLlib ajustado por el nivel del jugador
 - [ ] Dashboard en Power BI
 - [x] MinIO (almacenamiento compatible con S3) en el docker-compose
-- [ ] Orquestación diaria con Airflow
+- [x] Orquestación diaria con Airflow
 - [x] CI con GitHub Actions
 - [ ] Datos de rondas: ajustar también por el nivel de los rivales
 - [ ] Análisis de co-ocurrencia para detectar paquetes de cartas

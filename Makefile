@@ -1,4 +1,4 @@
-.PHONY: setup ingest silver gold model all test docker-build docker-run docker-test minio-up minio-down
+.PHONY: setup ingest silver gold model all test docker-build docker-run docker-test minio-up minio-down airflow-build airflow-up airflow-down airflow-logs
 
 setup:
 	uv venv .venv --python 3.12
@@ -37,3 +37,15 @@ minio-up:
 
 minio-down:
 	docker compose stop minio
+
+airflow-build:
+	docker compose --profile airflow build airflow
+
+airflow-up:
+	docker compose --profile airflow up -d minio airflow
+
+airflow-down:
+	docker compose --profile airflow down
+
+airflow-logs:
+	docker compose --profile airflow logs -f airflow
