@@ -1,5 +1,7 @@
 # 🦞 cEDH Card Performance — TopDeck.gg × Scryfall
 
+[![tests](https://github.com/javierespina27/cedh-card-performance/actions/workflows/tests.yml/badge.svg)](https://github.com/javierespina27/cedh-card-performance/actions/workflows/tests.yml)
+
 Pipeline de datos con **PySpark + Delta Lake + MLlib** que responde a una pregunta concreta:
 
 > En los mazos de **Tymna the Weaver + Dargo, the Shipwrecker**, ¿qué cartas están asociadas a ganar más? ¿Y cuánto de eso es la carta y cuánto el jugador que la pilota?
