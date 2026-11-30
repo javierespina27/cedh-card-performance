@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from cedh_pipeline.storage import LakePath
+
 try:  # python-dotenv es opcional: en Docker las variables ya vienen del compose
     from dotenv import load_dotenv
 
@@ -76,23 +78,30 @@ class Settings:
     )
 
     # --- Rutas ---
+    # data_dir: carpeta local de trabajo (entradas y CSV para Power BI)
     data_dir: Path = field(default_factory=lambda: Path(_env("DATA_DIR", "data")))
+    # lake_root: dónde viven Bronze/Silver/Gold. Vacío = data_dir; o "s3a://bucket" (MinIO / S3)
+    lake_root: str | None = field(default_factory=lambda: _env("LAKE_ROOT"))
 
     @property
-    def bronze(self) -> Path:
-        return self.data_dir / "bronze"
+    def root(self) -> str:
+        return self.lake_root or str(self.data_dir)
 
     @property
-    def silver(self) -> Path:
-        return self.data_dir / "silver"
+    def bronze(self) -> LakePath:
+        return LakePath(self.root) / "bronze"
 
     @property
-    def gold(self) -> Path:
-        return self.data_dir / "gold"
+    def silver(self) -> LakePath:
+        return LakePath(self.root) / "silver"
+
+    @property
+    def gold(self) -> LakePath:
+        return LakePath(self.root) / "gold"
 
     @property
     def exports(self) -> Path:
-        return self.data_dir / "exports"
+        return Path(_env("EXPORTS_DIR", str(self.data_dir / "exports")))
 
     @property
     def my_deck_file(self) -> Path:

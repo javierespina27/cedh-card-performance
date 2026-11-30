@@ -1,4 +1,4 @@
-.PHONY: setup ingest silver gold all test docker-build docker-run docker-test
+.PHONY: setup ingest silver gold model all test docker-build docker-run docker-test minio-up minio-down
 
 setup:
 	uv venv .venv --python 3.12
@@ -14,6 +14,9 @@ silver:
 gold:
 	python -m cedh_pipeline.run gold
 
+model:
+	python -m cedh_pipeline.run model
+
 all:
 	python -m cedh_pipeline.run all
 
@@ -28,3 +31,9 @@ docker-run:
 
 docker-test:
 	docker compose run --rm --entrypoint pytest pipeline -q
+
+minio-up:
+	docker compose up -d minio minio-init
+
+minio-down:
+	docker compose stop minio

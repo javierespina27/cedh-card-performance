@@ -5,6 +5,27 @@ import os
 
 from pyspark.sql import SparkSession
 
+# Conector S3A: debe coincidir con la versión de Hadoop que trae PySpark 3.5 (3.3.4)
+HADOOP_AWS = "org.apache.hadoop:hadoop-aws:3.3.4"
+
+
+def _configure_s3a(builder):
+    """Spark -> S3 / MinIO con el conector S3A."""
+    endpoint = os.getenv("S3_ENDPOINT")
+    builder = (builder
+               .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
+               .config("spark.hadoop.fs.s3a.aws.credentials.provider",
+                       "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider")
+               .config("spark.hadoop.fs.s3a.access.key", os.getenv("AWS_ACCESS_KEY_ID", ""))
+               .config("spark.hadoop.fs.s3a.secret.key", os.getenv("AWS_SECRET_ACCESS_KEY", "")))
+    if endpoint:  # MinIO: endpoint propio, rutas tipo path y sin TLS si es http
+        builder = (builder
+                   .config("spark.hadoop.fs.s3a.endpoint", endpoint)
+                   .config("spark.hadoop.fs.s3a.path.style.access", "true")
+                   .config("spark.hadoop.fs.s3a.connection.ssl.enabled",
+                           str(endpoint.startswith("https")).lower()))
+    return builder
+
 
 def get_spark(app_name: str = "cedh-card-performance") -> SparkSession:
     builder = (
@@ -15,6 +36,11 @@ def get_spark(app_name: str = "cedh-card-performance") -> SparkSession:
         .config("spark.sql.shuffle.partitions", os.getenv("SPARK_SHUFFLE_PARTITIONS", "16"))
     )
 
+    packages: list[str] = []
+    if os.getenv("LAKE_ROOT", "").startswith(("s3a://", "s3://")):
+        builder = _configure_s3a(builder)
+        packages.append(HADOOP_AWS)
+
     if os.getenv("USE_DELTA", "true").lower() == "true":
         from delta import configure_spark_with_delta_pip
 
@@ -24,8 +50,10 @@ def get_spark(app_name: str = "cedh-card-performance") -> SparkSession:
             "spark.sql.catalog.spark_catalog",
             "org.apache.spark.sql.delta.catalog.DeltaCatalog",
         )
-        spark = configure_spark_with_delta_pip(builder).getOrCreate()
+        spark = configure_spark_with_delta_pip(builder, extra_packages=packages).getOrCreate()
     else:
+        if packages:
+            builder = builder.config("spark.jars.packages", ",".join(packages))
         spark = builder.getOrCreate()
 
     spark.sparkContext.setLogLevel("WARN")

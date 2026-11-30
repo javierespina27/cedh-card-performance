@@ -3,6 +3,9 @@ pyspark==3.5.3
 delta-spark==3.2.1
 requests>=2.31
 pandas>=2.0
+fsspec>=2024.6     # acceso al lago (local / S3) desde Python
+s3fs>=2024.6       # backend S3 / MinIO para fsspec
 python-dotenv>=1.0
 pytest>=8.0
+moto[server]>=5.0  # servidor S3 simulado para los tests
 setuptools>=70  # PySpark 3.5 (pyspark.ml) importa distutils, eliminado en Python 3.12

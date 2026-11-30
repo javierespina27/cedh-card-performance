@@ -14,11 +14,10 @@ import json
 import logging
 import time
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
-
 import requests
 
 from cedh_pipeline.config import Settings, settings as default_settings
+from cedh_pipeline.storage import LakePath, Storage
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +41,7 @@ def _to_unix(d: date) -> int:
     return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp())
 
 
-def window_path(base: Path, start: date, end: date) -> Path:
+def window_path(base: LakePath, start: date, end: date) -> LakePath:
     return base / "topdeck" / "tournaments" / f"start_month={start:%Y-%m}" / f"{start:%Y%m%d}_{end:%Y%m%d}.json"
 
 
@@ -101,6 +100,8 @@ class TopDeckClient:
 def ingest(cfg: Settings = default_settings, force: bool = False) -> int:
     """Descarga todas las ventanas pendientes. Devuelve el nº de torneos guardados."""
     client = TopDeckClient(cfg)
+    storage = Storage(cfg.root)
+    storage.ensure_root()
     today = date.today()
     total = 0
 
@@ -110,7 +111,7 @@ def ingest(cfg: Settings = default_settings, force: bool = False) -> int:
     for start, end in windows:
         path = window_path(cfg.bronze, start, end)
         is_recent = (today - end).days < RECENT_DAYS
-        if path.exists() and not force and not is_recent:
+        if storage.exists(path) and not force and not is_recent:
             log.info("  %s–%s ya descargada, se salta", start, end)
             continue
 
@@ -119,13 +120,10 @@ def ingest(cfg: Settings = default_settings, force: bool = False) -> int:
         for t in tournaments:
             t["_ingested_at"] = ingested_at
 
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
         # JSON Lines: un torneo por línea -> Spark lo lee en paralelo sin multiLine
-        with tmp.open("w", encoding="utf-8") as fh:
+        with storage.open_write(path, "w", encoding="utf-8") as fh:
             for t in tournaments:
                 fh.write(json.dumps(t, ensure_ascii=False) + "\n")
-        tmp.replace(path)  # escritura atómica
 
         total += len(tournaments)
         log.info("  %s–%s: %d torneos", start, end, len(tournaments))

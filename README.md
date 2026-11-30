@@ -67,6 +67,21 @@ Datos de torneos de Commander de enero a noviembre de 2026.
 
 ---
 
+## Almacenamiento: local o MinIO / S3
+
+El lago (Bronze, Silver, Gold) puede vivir en una carpeta local o en un bucket compatible con S3, sin tocar el código:
+
+| `LAKE_ROOT` | Dónde se guarda |
+|---|---|
+| *(vacío)* | Carpeta local `data/` |
+| `s3a://cedh-lake` + `S3_ENDPOINT=http://localhost:9000` | **MinIO** (incluido en el `docker-compose`) |
+| `s3a://mi-bucket` (sin `S3_ENDPOINT`) | **AWS S3** |
+
+- **Spark** lee y escribe con el conector **S3A** (`hadoop-aws`), y las tablas Delta funcionan igual sobre S3.
+- **La ingesta** (Python, sin Spark) usa **fsspec / s3fs** a través de `storage.py`. En local escribe en un temporal y renombra (nunca deja ficheros a medias); en S3 cada objeto se sube con un único PUT, que ya es atómico.
+- Las entradas (`data/input`, `config/`) y los CSV para Power BI (`data/exports`) siguen siendo locales.
+- `tests/test_storage.py` prueba la ingesta contra un **servidor S3 simulado** (moto), así que la CI cubre también el modo S3.
+
 ## Metodología
 
 ### 1. ¿Torneo cEDH o casual?
@@ -130,6 +145,7 @@ logit(p) = b0 + b_nivel · logit(nivel del jugador) + Σ b_k · lleva_carta_k
 | Scryfall cambió su bulk a `jsonl_download_uri` (`.jsonl.gz`) | `KeyError: 'download_uri'` | Soportar ambos formatos; Spark lee el `.gz` directamente |
 | PySpark 3.5 usa `distutils` (eliminado en Python 3.12) | Fallos en `toPandas()` y al importar `pyspark.ml` | Exportar CSV con Spark y añadir `setuptools` |
 | Python 3.14 del sistema no soportado por PySpark 3.5 | Workers de Spark que fallan | Entorno fijado a Python 3.12 con `uv` |
+| `pathlib` convierte `s3a://bucket` en `s3a:/bucket` | Rutas S3 rotas | Clase `LakePath`: admite `/` pero conserva el esquema |
 
 ---
 
@@ -146,13 +162,23 @@ make test
 python -m cedh_pipeline.run all                  # ingest + silver + gold + model
 ```
 
-### Opción B — Docker
+### Opción B — Docker con MinIO
 
 ```bash
 cp .env.example .env
 make docker-build
 make docker-test
-make docker-run
+make docker-run      # levanta MinIO, crea el bucket y ejecuta el pipeline completo
+```
+
+La consola de MinIO queda en http://localhost:9001 (usuario y contraseña: `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` del `.env`). Ahí se ven las carpetas `bronze/`, `silver/` y `gold/` del bucket `cedh-lake`.
+
+### Opción C — Local contra MinIO
+
+```bash
+make minio-up        # solo MinIO + bucket
+# en .env: LAKE_ROOT=s3a://cedh-lake, S3_ENDPOINT=http://localhost:9000 y las claves AWS_*
+python -m cedh_pipeline.run all
 ```
 
 La primera ejecución descarga los jars de Delta Lake, que quedan en caché. La ingesta completa de un año tarda unos 10–12 minutos por el rate limit.
@@ -184,6 +210,9 @@ Los resultados quedan en `data/gold/` (Delta) y en `data/exports/*.csv` para Pow
 | `FDR_ALPHA` | `0.05` | Tasa de falsos descubrimientos |
 | `RECENT_DAYS` | `90` | Ventana del periodo reciente |
 | `MODEL_REG_PARAM` | `0` | Regularización L2 del modelo |
+| `LAKE_ROOT` | *(vacío = `data/`)* | Raíz del lago: carpeta local o `s3a://bucket` |
+| `S3_ENDPOINT` | — | Endpoint de MinIO (sin definir en AWS S3) |
+| `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | `minioadmin` / `minioadmin123` | Credenciales de MinIO en Docker |
 
 ## Estructura
 
@@ -191,7 +220,8 @@ Los resultados quedan en `data/gold/` (Delta) y en `data/exports/*.csv` para Pow
 ├── config/card_aliases.csv        # reimpresiones con otro nombre
 ├── src/cedh_pipeline/
 │   ├── config.py                  # configuración desde .env
-│   ├── spark.py                   # SparkSession + Delta
+│   ├── spark.py                   # SparkSession + Delta (+ S3A si el lago está en S3)
+│   ├── storage.py                 # acceso al lago desde Python: local o S3 / MinIO
 │   ├── parsing.py                 # parseo de listas, normalización, alias
 │   ├── ingest/topdeck.py          # Bronze: API TopDeck
 │   ├── ingest/scryfall.py         # Bronze: bulk Scryfall
@@ -211,7 +241,7 @@ Los resultados quedan en `data/gold/` (Delta) y en `data/exports/*.csv` para Pow
 - [x] Corrección por comparaciones múltiples y tendencia reciente
 - [x] Modelo MLlib ajustado por el nivel del jugador
 - [ ] Dashboard en Power BI
-- [ ] MinIO (almacenamiento compatible con S3) en el docker-compose
+- [x] MinIO (almacenamiento compatible con S3) en el docker-compose
 - [ ] Orquestación diaria con Airflow
 - [x] CI con GitHub Actions
 - [ ] Datos de rondas: ajustar también por el nivel de los rivales
